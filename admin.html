@@ -138,6 +138,8 @@ label.f{display:block;font:600 13px var(--body);letter-spacing:.02em;color:var(-
 .busca kbd{position:absolute;right:12px;top:11px;font:600 12px var(--body);color:var(--muted);border:1px solid var(--line2);border-radius:6px;padding:1px 7px;background:#fff}
 .tb select{flex:0 1 200px;border-radius:999px;font-weight:600}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 6px}
+#pTipo,#pEst{margin-bottom:0}
+#pEst,#pChips{margin-top:8px}
 .chip{height:38px;padding:0 14px;border:1px solid var(--line2);background:#fff;border-radius:999px;font:600 14px var(--body);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
 .chip small{font:600 13px var(--body);color:var(--muted)}
 .chip:hover{border-color:var(--ink)}
@@ -179,6 +181,8 @@ label.f{display:block;font:600 13px var(--body);letter-spacing:.02em;color:var(-
   #tprodutos .ph{margin-bottom:12px}
   .chips{flex-wrap:nowrap;overflow-x:auto;margin:14px -16px 6px -3px;padding:3px 16px 8px 3px;scrollbar-width:none}
   .chips::-webkit-scrollbar{display:none}
+  #pTipo,#pEst{margin-bottom:0}
+  #pEst,#pChips{margin-top:4px}
   .chip{flex:none}
 }
 .cont{margin:10px 2px 0;font-size:14px;color:var(--muted)}
@@ -405,6 +409,8 @@ dialog .ac{display:flex;gap:10px;justify-content:flex-end}
           <option value="preco-a">Menor preço</option>
         </select>
       </div>
+      <div class="chips" id="pTipo" role="group" aria-label="Tipo de produto"></div>
+      <div class="chips" id="pEst" role="group" aria-label="Estoque"></div>
       <div class="chips" id="pChips" role="group" aria-label="Filtros"></div>
       <p class="cont" id="pCont" aria-live="polite"></p>
       <div class="lista" id="pTabela">
@@ -724,7 +730,7 @@ dialog .ac{display:flex;gap:10px;justify-content:flex-end}
     $('#cSync').innerHTML = `<div class="hd"><h3>Estoque do fornecedor</h3></div><div class="sync"><span class="dot ${estado}"></span><div style="flex:1;min-width:160px"><b>${titulo}</b><div class="hint">${det}</div></div><button class="btn small" data-sync>${ic('sync')}Atualizar agora</button></div><div class="prog" id="iBarra" hidden><i></i></div><p class="hint" id="iMsg"></p>`;
   }
   $('#tinicio').addEventListener('click', e => {
-    const g = e.target.closest('[data-go]'); if (g) { PF.f = g.dataset.go === 'todos' ? '' : g.dataset.go; PF.q = ''; $('#pBusca').value = ''; ir('produtos'); return; }
+    const g = e.target.closest('[data-go]'); if (g) { const go = g.dataset.go; PF.f = go === 'todos' || go === 'semestoque' ? '' : go; PF.est = go === 'semestoque' ? 'sem' : ''; PF.tipo = ''; PF.n = 100; PF.q = ''; $('#pBusca').value = ''; ir('produtos'); return; }
     if (e.target.closest('[data-sync]')) rodarSync($('#iBarra'), $('#iMsg'), e.target.closest('[data-sync]'));
   });
   $('#tinicio').addEventListener('change', e => {
@@ -735,23 +741,36 @@ dialog .ac{display:flex;gap:10px;justify-content:flex-end}
   });
 
   // ---------- produtos: lista ----------
-  const PF = { f: '', q: '', ord: 'nome', n: 100 };
+  const PF = { f: '', q: '', ord: 'nome', n: 100, tipo: '', est: '' };
   const SEL = new Set();
   function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
   const FILTROS = [
     ['', 'Todos', () => true],
     ['sempreco', 'Sem preço', p => p.preco_final == null && !SEMPRECO(p.categoria), 1],
     ['destaque', 'Destaque', p => p.destaque],
-    ['semestoque', 'Sem estoque', semEstoque],
     ['baixo', 'Quase acabando', baixo],
     ['oculto', 'Ocultos', p => p.oculto],
     ['manual', 'Preço próprio', p => p.preco_manual != null],
     ['acess', 'Acessórios', p => SEMPRECO(p.categoria)]
   ];
   function baseFiltro() { return (FILTROS.find(x => x[0] === PF.f) || FILTROS[0])[2]; }
+  // tipo e estoque combinam entre si, com os botões de filtro e com a busca
+  const noTipo = p => !PF.tipo || p.categoria === PF.tipo;
+  const noEstoque = p => !PF.est || semEstoque(p) === (PF.est === 'sem');
+  const botao = (v, nome, n, ativo) => `<button type="button" class="chip" data-v="${esc(v)}" aria-pressed="${ativo}">${esc(nome)}<small>${n}</small></button>`;
+  function seletores() {
+    // cada contagem respeita o resto dos filtros, para o número bater com a lista
+    const f = baseFiltro(), porEst = P.filter(p => f(p) && noEstoque(p)), porTipo = P.filter(p => f(p) && noTipo(p));
+    const ids = [...new Set([...Object.keys(CATS), ...P.map(p => p.categoria)])].filter(c => c === PF.tipo || P.some(p => p.categoria === c));
+    const rolagem = [$('#pTipo').scrollLeft, $('#pEst').scrollLeft];
+    $('#pTipo').innerHTML = botao('', 'Todos os tipos', porEst.length, !PF.tipo) + ids.map(c => botao(c, CATS[c] || c, porEst.filter(p => p.categoria === c).length, PF.tipo === c)).join('');
+    const sem = porTipo.filter(semEstoque).length;
+    $('#pEst').innerHTML = botao('', 'Qualquer estoque', porTipo.length, !PF.est) + botao('com', 'Com estoque', porTipo.length - sem, PF.est === 'com') + botao('sem', 'Sem estoque', sem, PF.est === 'sem');
+    [$('#pTipo').scrollLeft, $('#pEst').scrollLeft] = rolagem;
+  }
   function filtrados() {
     const q = norm(PF.q).split(/\s+/).filter(Boolean), f = baseFiltro();
-    let l = P.filter(p => f(p) && (!q.length || q.every(w => norm(p.nome + ' ' + (p.nome_manual || '')).includes(w))));
+    let l = P.filter(p => f(p) && noTipo(p) && noEstoque(p) && (!q.length || q.every(w => norm(p.nome + ' ' + (p.nome_manual || '')).includes(w))));
     const [k, d] = PF.ord.split('-'), s = d === 'd' ? -1 : 1;
     const val = { margem: p => margemPct(p) ?? -1e9, estoque: p => Number(p.estoque_total) || 0, preco: p => p.preco_final == null ? -1 : Number(p.preco_final), custo: p => p.custo == null ? -1 : Number(p.custo) };
     if (k === 'nome') l = l.slice().sort((a, b) => s * nomeDe(a).localeCompare(nomeDe(b), 'pt'));
@@ -760,8 +779,8 @@ dialog .ac{display:flex;gap:10px;justify-content:flex-end}
   }
   function chips() {
     $('#pChips').innerHTML = FILTROS.map(([id, nome, fn, alerta]) => {
-      const n = P.filter(fn).length;
-      return `<button class="chip ${alerta && n ? 'alerta' : ''}" data-f="${id}" aria-pressed="${PF.f === id}">${nome}<small>${id === 'destaque' ? n + '/' + VITRINE_MAX : n}</small></button>`;
+      const n = P.filter(p => fn(p) && noTipo(p) && noEstoque(p)).length;
+      return `<button class="chip ${alerta && n ? 'alerta' : ''}" data-f="${id}" aria-pressed="${PF.f === id}">${nome}<small>${id === 'destaque' && !PF.tipo && !PF.est ? n + '/' + VITRINE_MAX : n}</small></button>`;
     }).join('');
   }
   function linha(p) {
@@ -781,9 +800,10 @@ dialog .ac{display:flex;gap:10px;justify-content:flex-end}
     </article>`;
   }
   function desenharProdutos() {
+    seletores();
     chips();
     const l = filtrados(), vis = l.slice(0, PF.n);
-    $('#pLista').innerHTML = vis.length ? vis.map(linha).join('') : `<div class="vazio"><b>Nada por aqui</b>${PF.q || PF.f ? 'Nenhum produto com esse filtro ou busca.' : 'Sem produtos.'}</div>`;
+    $('#pLista').innerHTML = vis.length ? vis.map(linha).join('') : `<div class="vazio"><b>Nada por aqui</b>${PF.q || PF.f || PF.tipo || PF.est ? 'Nenhum produto com esse filtro ou busca.' : 'Sem produtos.'}</div>`;
     const mais = $('#pMais'); mais.hidden = l.length <= PF.n; mais.textContent = 'Mostrar mais (' + (l.length - PF.n) + ' restantes)';
     $('#pCont').textContent = l.length ? 'Mostrando ' + vis.length + ' de ' + l.length + (l.length === 1 ? ' peça' : ' peças') + (l.length > vis.length ? '. "Selecionar todos" marca só as que estão na tela.' : '') : '';
     const [ok, od] = PF.ord.split('-');
@@ -793,6 +813,7 @@ dialog .ac{display:flex;gap:10px;justify-content:flex-end}
     barraLote();
   }
   $('#pBusca').addEventListener('input', e => { PF.q = e.target.value; PF.n = 100; desenharProdutos(); });
+  [['#pTipo', 'tipo'], ['#pEst', 'est']].forEach(([id, k]) => $(id).addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; PF[k] = b.dataset.v; PF.n = 100; desenharProdutos(); }));
   $('#pOrd').addEventListener('change', e => { PF.ord = e.target.value; desenharProdutos(); });
   $('#pTabela .cab').addEventListener('click', e => {
     const b = e.target.closest('[data-sort]'); if (!b) return;
