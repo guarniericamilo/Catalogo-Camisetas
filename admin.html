@@ -224,6 +224,12 @@ label.f{display:block;font:600 13px var(--body);letter-spacing:.02em;color:var(-
 .gv .gh .x{margin-left:auto;width:40px;height:40px;border:0;background:var(--tile);border-radius:50%;cursor:pointer;display:grid;place-items:center;flex:none}
 .gv .gb{padding:18px 20px;overflow:auto;display:grid;gap:16px;align-content:start}
 .gv .gf{padding:14px 20px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line);display:flex;gap:10px;align-items:center;justify-content:space-between}
+.tams{display:flex;flex-wrap:wrap;gap:8px}
+.tam{min-width:64px;border:1px solid var(--line2);border-radius:10px;padding:8px 10px;text-align:center}
+.tam b{display:block;font:700 15px var(--body)}
+.tam small{display:block;font:500 12px var(--body);color:var(--muted)}
+.tam.off{background:var(--tile);border-style:dashed}
+.tam.off b{color:var(--muted);text-decoration:line-through}
 .sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
 .sw b{font:600 15px var(--body);display:block}
 .sw span{font-size:13px;color:var(--muted)}
@@ -888,6 +894,19 @@ dialog .ac{display:flex;gap:10px;justify-content:flex-end}
 
   // ---------- gaveta de edição ----------
   let gaveta = null;
+  // estoque por tamanho (tabela estoque, lida só quando a peça é aberta)
+  const TAM = {};
+  const ORDEM_TAM = ['PP','P','M','G','GG','XG','2GG','XGG','2XL','3GG','3XL','4GG','4XL','5XL'];
+  const ordemTam = t => { const v = String(t).split(' - ')[0].trim().toUpperCase(), i = ORDEM_TAM.indexOf(v); if (i >= 0) return i; const n = parseFloat(v); return isNaN(n) ? 99 : 100 + n; };
+  function desenharTamanhos(h) {
+    const el = $('#gTam'), l = TAM[h]; if (!el || gaveta !== h || !l) return;
+    el.innerHTML = l.length ? l.slice().sort((a, b) => ordemTam(a.tamanho) - ordemTam(b.tamanho)).map(t => `<div class="tam ${t.disponivel ? '' : 'off'}"><b>${esc(t.tamanho)}</b><small>${!t.disponivel ? 'esgotado' : t.qtd == null ? 'disponível' : Number(t.qtd) + ' un.'}</small></div>`).join('') : '<p class="hint">Sem tamanhos registrados para esta peça.</p>';
+  }
+  async function carregarTamanhos(h) {
+    const { data, error } = await sb.from('estoque').select('tamanho,qtd,disponivel').eq('handle', h);
+    if (error) { console.error(error); const el = $('#gTam'); if (el && gaveta === h && !TAM[h]) el.innerHTML = '<p class="hint">Não consegui carregar os tamanhos. Feche e abra a peça de novo.</p>'; return; }
+    TAM[h] = data || []; desenharTamanhos(h);
+  }
   function abreGaveta(h, mantemFoco) {
     const p = byH(h); if (!p) return; gaveta = h;
     const acess = SEMPRECO(p.categoria), m = margem(p), pct = margemPct(p);
@@ -896,6 +915,7 @@ dialog .ac{display:flex;gap:10px;justify-content:flex-end}
     $('#gv').innerHTML = `<div class="gh">${foto(p, 160)}<div style="min-width:0"><h3 id="gvT">${esc(nomeDe(p))}</h3><p class="hint" style="margin-top:4px">${p.nome_manual ? 'Fornecedor: ' + esc(p.nome) : esc(CATS[p.categoria] || p.categoria)}</p></div><button class="x" id="gvX" aria-label="Fechar">${ic('x')}</button></div>
       <div class="gb">
         <div class="nums"><div><div class="l">Custo</div><div class="n">${money(p.custo)}</div></div><div><div class="l">Vende por</div><div class="n">${money(p.preco_final)}</div></div><div><div class="l">Lucro</div><div class="n ${m != null && m < 0 ? 'neg' : 'pos'}">${m == null ? '–' : money(m)}${pct != null ? '<span style="font:600 12px var(--body)"> ' + pct + '%</span>' : ''}</div></div></div>
+        <div><label class="f">Tamanhos</label><div class="tams" id="gTam" aria-live="polite"><p class="hint">Carregando…</p></div></div>
         <div><label class="f" for="gNome">Nome na loja</label><input id="gNome" data-g="nome_manual" value="${esc(p.nome_manual || '')}" placeholder="Padrão automático"><p class="hint" style="margin-top:6px">Em branco, a loja monta o nome sozinha (time, uniforme e temporada).</p></div>
         <div><label class="f" for="gCat">Categoria</label><select id="gCat" data-g="categoria_manual">${opts}</select></div>
         <div><label class="f" for="gPreco">Seu preço${acess ? '' : ' (opcional)'}</label><input id="gPreco" data-g="preco_manual" inputmode="decimal" value="${p.preco_manual == null ? '' : esc(p.preco_manual)}" placeholder="${acess ? 'Defina o preço' : (p.preco_regra == null ? '' : 'Faixa: ' + Number(p.preco_regra))}"><p class="hint" style="margin-top:6px" id="gSim">${acess ? 'Acessório não tem faixa: sem preço aparece como "Consulte".' : 'Em branco, vale a faixa de preço pelo custo.'}</p></div>
@@ -906,6 +926,8 @@ dialog .ac{display:flex;gap:10px;justify-content:flex-end}
       <div class="gf"><a class="btn sec small" href="index.html#p=${encodeURIComponent(p.handle)}" target="_blank" rel="noopener">${ic('ext')}Ver na loja</a><button class="btn small" id="gOk">Pronto</button></div>`;
     $('#gv').hidden = false; $('#scrim').hidden = false; document.body.style.overflow = 'hidden';
     if (foco && $('#' + foco)) $('#' + foco).focus(); else if (!mantemFoco) $('#gvX').focus();
+    desenharTamanhos(h);                         // o que já foi lido aparece na hora
+    if (!mantemFoco) carregarTamanhos(h);        // e é relido a cada abertura
   }
   function fechaGaveta() { gaveta = null; $('#gv').hidden = true; $('#scrim').hidden = true; document.body.style.overflow = ''; }
   $('#scrim').addEventListener('click', fechaGaveta);
